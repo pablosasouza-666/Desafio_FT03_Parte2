@@ -1,4 +1,5 @@
 import time
+from datetime import date
 
 import requests
 
@@ -32,16 +33,16 @@ def buscar_moedas() -> list[dict]:
     return _get(f"{URL_BASE}/Moedas", {"$format": "json"})["value"]
 
 
-def buscar_cotacoes(moeda: str, data_inicio: str, data_fim: str, tamanho_pagina: int = 1000) -> list[dict]:
-    """Retorna os boletins de cotação de uma moeda no período (datas em MM-DD-AAAA), página a página."""
+def buscar_cotacoes(moeda: str, data_inicio: date, data_fim: date, tamanho_pagina: int = 1000) -> list[dict]:
+    """Retorna os boletins de cotação de uma moeda no período, página a página."""
     url = f"{URL_BASE}/CotacaoMoedaPeriodo(moeda=@moeda,dataInicial=@dataInicial,dataFinalCotacao=@dataFinalCotacao)"
     registros = []
     pular = 0
     while True:
         params = {
             "@moeda": f"'{moeda}'",
-            "@dataInicial": f"'{data_inicio}'",
-            "@dataFinalCotacao": f"'{data_fim}'",
+            "@dataInicial": f"'{data_inicio:%m-%d-%Y}'",
+            "@dataFinalCotacao": f"'{data_fim:%m-%d-%Y}'",
             "$format": "json",
             "$orderby": "dataHoraCotacao",
             "$top": tamanho_pagina,
