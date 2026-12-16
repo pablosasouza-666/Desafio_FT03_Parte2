@@ -1,7 +1,9 @@
-from pyspark.sql import DataFrame, Window
+from delta.tables import DeltaTable
+from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 CHAVE_COTACOES = ["moeda", "data_hora_cotacao", "tipo_boletim"]
+CHAVE_MOEDAS = ["moeda"]
 
 
 def tratar_cotacoes(bronze: DataFrame) -> DataFrame:
@@ -14,6 +16,17 @@ def tratar_cotacoes(bronze: DataFrame) -> DataFrame:
         F.col("cotacaoVenda").cast("decimal(18,8)").alias("cotacao_venda"),
         F.col("paridadeCompra").cast("decimal(18,8)").alias("paridade_compra"),
         F.col("paridadeVenda").cast("decimal(18,8)").alias("paridade_venda"),
+        F.col("_ingerido_em"),
+        F.col("_arquivo_origem"),
+    )
+
+
+def tratar_moedas(bronze: DataFrame) -> DataFrame:
+    """Renomeia o cadastro de moedas para snake_case."""
+    return bronze.select(
+        F.col("simbolo").alias("moeda"),
+        F.col("nomeFormatado").alias("nome_moeda"),
+        F.col("tipoMoeda").alias("tipo_moeda"),
         F.col("_ingerido_em"),
         F.col("_arquivo_origem"),
     )
@@ -42,15 +55,17 @@ def remover_duplicados(df: DataFrame, chave: list[str]) -> DataFrame:
     )
 
 
-CHAVE_MOEDAS = ["moeda"]
+def gravar_com_merge(spark: SparkSession, df: DataFrame, tabela: str, chave: list[str]) -> None:
+    """Upsert: atualiza as linhas existentes pela chave de negócio e insere as novas."""
+    if not spark.catalog.tableExists(tabela):
+        df.write.saveAsTable(tabela)
+        return
 
-
-def tratar_moedas(bronze: DataFrame) -> DataFrame:
-    """Renomeia o cadastro de moedas para snake_case."""
-    return bronze.select(
-        F.col("simbolo").alias("moeda"),
-        F.col("nomeFormatado").alias("nome_moeda"),
-        F.col("tipoMoeda").alias("tipo_moeda"),
-        F.col("_ingerido_em"),
-        F.col("_arquivo_origem"),
+    condicao = " AND ".join(f"destino.{coluna} = origem.{coluna}" for coluna in chave)
+    (
+        DeltaTable.forName(spark, tabela).alias("destino")
+        .merge(df.alias("origem"), condicao)
+        .whenMatchedUpdateAll(condition="origem._ingerido_em > destino._ingerido_em")
+        .whenNotMatchedInsertAll()
+        .execute()
     )
