@@ -55,10 +55,31 @@ def construir_fato_cotacao_diaria(silver_cotacoes: DataFrame) -> DataFrame:
     return (
         fechamentos.join(boletins_por_dia, ["moeda", "data"])
         .withColumn("spread", F.col("fechamento_venda") - F.col("fechamento_compra"))
+        .withColumn("spread_pct", F.round(F.col("spread") / F.col("fechamento_venda") * 100, 6))
         .withColumn("fechamento_anterior", F.lag("fechamento_venda").over(dia_anterior))
         .withColumn(
             "variacao_diaria_pct",
             F.round((F.col("fechamento_venda") / F.col("fechamento_anterior") - 1) * 100, 4),
         )
         .drop("fechamento_anterior")
+    )
+
+
+def construir_agg_moeda_mensal(fato: DataFrame) -> DataFrame:
+    """Uma linha por moeda e mês: fechamento, variação mensal, volatilidade e spread médio."""
+    mensal = (
+        fato.withColumn("ano_mes", F.date_format("data", "yyyy-MM"))
+        .groupBy("moeda", "ano_mes")
+        .agg(
+            F.max_by("fechamento_venda", "data").alias("fechamento_mes"),
+            F.round(F.stddev("variacao_diaria_pct"), 4).alias("volatilidade_pct"),
+            F.round(F.avg("spread"), 6).alias("spread_medio"),
+            F.round(F.avg("spread_pct"), 6).alias("spread_medio_pct"),
+            F.count("*").alias("dias_com_cotacao"),
+        )
+    )
+    mes_anterior = Window.partitionBy("moeda").orderBy("ano_mes")
+    return mensal.withColumn(
+        "variacao_mensal_pct",
+        F.round((F.col("fechamento_mes") / F.lag("fechamento_mes").over(mes_anterior) - 1) * 100, 4),
     )
