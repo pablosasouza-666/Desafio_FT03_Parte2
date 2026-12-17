@@ -83,3 +83,21 @@ def construir_agg_moeda_mensal(fato: DataFrame) -> DataFrame:
         "variacao_mensal_pct",
         F.round((F.col("fechamento_mes") / F.lag("fechamento_mes").over(mes_anterior) - 1) * 100, 4),
     )
+
+
+def construir_ranking_moeda_anual(fato: DataFrame) -> DataFrame:
+    """Uma linha por moeda e ano: variação no ano e posição no ranking de valorização."""
+    anual = (
+        fato.withColumn("ano", F.year("data"))
+        .groupBy("moeda", "ano")
+        .agg(
+            F.min_by("fechamento_venda", "data").alias("primeiro_fechamento"),
+            F.max_by("fechamento_venda", "data").alias("ultimo_fechamento"),
+        )
+        .withColumn(
+            "variacao_ano_pct",
+            F.round((F.col("ultimo_fechamento") / F.col("primeiro_fechamento") - 1) * 100, 4),
+        )
+    )
+    por_ano = Window.partitionBy("ano").orderBy(F.col("variacao_ano_pct").desc())
+    return anual.withColumn("posicao", F.rank().over(por_ano))
